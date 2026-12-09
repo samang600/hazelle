@@ -26,7 +26,7 @@ export function prepareChat(route: Route, asked: ChatRequest): PreparedChat {
     for (const part of list(value)) {
       if (!isRecord(part)) continue;
       if (typeof part.text === 'string') wire.segments.push({ role, text: part.text });
-      else if (part.type === 'image' || part.type === 'image_url' || part.type === 'input_image' || isRecord(part.inlineData)) wire.pictures++;
+      else if (part.type === 'image' || part.type === 'image_url' || part.type === 'input_image' || part.type === 'document' || part.type === 'file' || part.type === 'input_file' || isRecord(part.inlineData)) wire.pictures++;
     }
   };
   // Read only the text-bearing fields of the request already built by the codec, never JSON syntax or image bytes.

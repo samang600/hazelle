@@ -2,7 +2,7 @@ import { chatCompletions, dataUrl, openAiEmbeds, promptCacheKey } from './chat-c
 import { failedTerminal } from './errors';
 import type { ModelSettings } from './settings';
 import { noteQuery, noteSource } from './web-search';
-import { carriesPictures, type ChatMessage, type Codec, type Phase, type StreamFacts } from './types';
+import { carriesPictures, isPdf, PDF_NAME, type ChatMessage, type Codec, type Phase, type StreamFacts } from './types';
 import { count, list, toolsField } from './values';
 import { isRecord } from '../record';
 
@@ -25,7 +25,7 @@ function ended(response: Record<string, unknown>, facts: StreamFacts) {
 const messageItem = (message: ChatMessage) => {
   const { role, content, pictures = [] } = message;
   if (!carriesPictures(message)) return { role, content };
-  return { role, content: [...pictures.map((picture) => ({ type: 'input_image', image_url: dataUrl(picture) })), ...(content === '' ? [] : [{ type: 'input_text', text: content }])] };
+  return { role, content: [...pictures.map((picture) => (isPdf(picture) ? { type: 'input_file', filename: PDF_NAME, file_data: dataUrl(picture) } : { type: 'input_image', image_url: dataUrl(picture) })), ...(content === '' ? [] : [{ type: 'input_text', text: content }])] };
 };
 
 // A call goes back without its item id (fc_…): with store false the provider holds no such item, and a reasoning model

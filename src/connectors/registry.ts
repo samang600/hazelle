@@ -35,7 +35,7 @@ import { xai } from './xai';
 import type { Role } from './assignment';
 import { MODELS_DEV_LISTS } from './models-dev';
 import { priceCost } from './pricing';
-import { carriesPictures, ConnectorError, seesPictures, type Batches, type CacheWay, type ChatMessage, type ChatRequest, type Codec, type Connection, type ConnectionType, type Cost, type DecideQuestion, type Decision, type EmbedPurpose, type Endpoint, type Model, type Usage } from './types';
+import { carriesImages, ConnectorError, seesPictures, type Batches, type CacheWay, type ChatMessage, type ChatRequest, type Codec, type Connection, type ConnectionType, type Cost, type DecideQuestion, type Decision, type EmbedPurpose, type Endpoint, type Model, type Usage } from './types';
 import type { HttpRequest } from '../contracts/http';
 
 // Adding a provider means adding its connection type here. Nothing else names one. The order is the screen's, 주요 too.
@@ -245,7 +245,7 @@ export function batchLane(route: Route, request: ChatRequest): Batches | null {
 // Refused here, not in sending, which cacheView shares: a forecast never refuses. sent: what sending made, never a request
 // as asked, since sending is not idempotent (it packs a PDF again).
 export function sentRequest(route: Route, sent: ChatRequest): HttpRequest {
-  const pictures = sent.messages.some(carriesPictures);
+  const pictures = sent.messages.some(carriesImages);
   if (pictures && !seesPictures(sent.model)) throw new ConnectorError('no-picture-input');
   // Only a catalog's own no; most say nothing, and those are sent.
   if (sent.tools && sent.model.tools === false) throw new ConnectorError('tools-unsupported');

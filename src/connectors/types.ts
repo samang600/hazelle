@@ -118,14 +118,23 @@ export type ToolDef = { name: string; description: string; parameters: Record<st
 export type ToolCall = { id: string; name: string; arguments: string; echo?: unknown };
 // name: Gemini answers a call by its name, not its id.
 export type ToolResult = { id: string; name: string; text: string };
-// type: the media type; data: the bytes as base64.
+// type: the media type; data: the bytes as base64. A PDF (PDF_TYPE) travels among the pictures and each codec sends it
+// as its format's document; it goes only to a model that readsPdf.
 export type InputPicture = { type: string; data: string };
+export const PDF_TYPE = 'application/pdf';
+// What a format that names its files is told: the file's own name stays in the chat.
+export const PDF_NAME = 'document.pdf';
+export const isPdf = ({ type }: Pick<InputPicture, 'type'>) => type === PDF_TYPE;
+// Only a catalog's own yes: a model that says nothing is sent the PDF's text instead.
+export const readsPdf = (model: Pick<Model, 'input'>) => model.input?.includes('file') ?? false;
 // A catalog output limit as large as the context window says only that the reply shares the window: the reply length
 // is unknown. Ruled where the limit is read, not where a catalog is parsed, so a stored snapshot follows it too.
 export const replyLimit = ({ contextLength, maxOutput }: Pick<Model, 'contextLength' | 'maxOutput'>): number | null =>
   maxOutput !== null && contextLength !== null && maxOutput >= contextLength ? null : maxOutput;
 export const seesPictures = (model: Pick<Starred, 'input' | 'pictures'>) => (model.input === null ? model.pictures === true : model.input.includes('image'));
 export const carriesPictures = (message: ChatMessage) => (message.pictures?.length ?? 0) > 0;
+// A picture proper, which a model must see; a PDF among the pictures asks for no vision.
+export const carriesImages = (message: ChatMessage) => (message.pictures ?? []).some((picture) => !isPdf(picture));
 // webSearch: the provider's own web search is asked for (ConnectionType webSearch). A route that cannot search refuses
 // the request before it is sent; it is never sent without.
 export type ChatRequest = { model: Starred; messages: ChatMessage[]; settings: ModelSettings; tools?: ToolDef[]; webSearch?: true };

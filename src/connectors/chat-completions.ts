@@ -1,7 +1,7 @@
 import { failedTerminal } from './errors';
 import type { Cache, NumberSetting, Reasoning, Setting } from './settings';
 import { ephemeral, wireMessage } from './anthropic-messages';
-import { carriesPictures, type CacheMark, type ChatMessage, type Codec, type Embeds, type InputPicture, type Model, type Phase, type StreamFacts, type ToolCall, type ToolDef, type Usage } from './types';
+import { carriesPictures, isPdf, PDF_NAME, type CacheMark, type ChatMessage, type Codec, type Embeds, type InputPicture, type Model, type Phase, type StreamFacts, type ToolCall, type ToolDef, type Usage } from './types';
 import { noteSource } from './web-search';
 import { count, list, modelEntries, toolsField, vector } from './values';
 import { isRecord } from '../record';
@@ -56,7 +56,8 @@ export function promptCacheKey(model: Model, messages: ChatMessage[]): { prompt_
 }
 
 export const dataUrl = ({ type, data }: InputPicture) => `data:${type};base64,${data}`;
-const imagePart = (picture: InputPicture) => ({ type: 'image_url', image_url: { url: dataUrl(picture) } });
+// A PDF as OpenAI and OpenRouter take one: a file part holding its data URL.
+const imagePart = (picture: InputPicture) => (isPdf(picture) ? { type: 'file', file: { filename: PDF_NAME, file_data: dataUrl(picture) } } : { type: 'image_url', image_url: { url: dataUrl(picture) } });
 
 const plain = (message: ChatMessage) => wireMessage(message, undefined, imagePart);
 

@@ -4,7 +4,7 @@ import type { TokenEstimate, TokenFit } from '../model/token-calibration';
 import { cachePoints, type CachePart, type Sent } from './cache-points';
 import { fitChat, messageTokens, remembered, type ChatSent, type ProviderFit, type Part, type TooLong } from './prompt-budget';
 import { inlayIds, SIGNATURE, textFileNames } from './assets';
-import type { ChatMessage } from '../connectors/types';
+import { PDF_TYPE, type ChatMessage } from '../connectors/types';
 import type { Memory, Written } from '../model/memory';
 import type { MascotId } from '../model/mascot';
 import type { AgentPrompt, Block, IllustratePrompt, MascotPrompt, MemoryPrompt, PrereadPrompt, PromptSort, RecentSlot, Role, SLOTS, SlotKind, StatusPrompt, TextBlock, TranslatePrompt, WrappedSlot } from '../model/prompt';
@@ -50,8 +50,9 @@ export type PromptInput = {
   pictures: PictureSend;
 };
 
-// seen is model vision support; moved opts imported inlays into input (Chat.movedPictures).
-type PictureSend = { seen: boolean; moved: boolean };
+// seen is model vision support; moved opts imported inlays into input (Chat.movedPictures). pdfs: the model reads a
+// PDF itself (connectors readsPdf), so an attached PDF goes as the file and not as its text.
+type PictureSend = { seen: boolean; moved: boolean; pdfs?: boolean };
 
 // through indexes the last covered scope.messages entry; −1 means none (tool-owned memory, design §6.10).
 export type MemoryFill = ({ kind: 'built-in' } & MemoryInput) | { kind: 'tool'; name: string; text: string; through: number };
@@ -456,12 +457,17 @@ function conversation({ scope, seed, countTokens, budget, fit, continuing, answe
   // A user message's text files go ahead of its text, each whole and named, as the file was: never through the bot's
   // regex or CBS, which would rewrite code.
   const files = new Map(scope.textfiles.map((file) => [file.name, file]));
-  const filed = ({ role, text }: HistoryMessage) => (role === 'user' ? textFileNames(text).flatMap((name) => files.get(name) ?? []).map(({ title, text }) => `<file name="${title.replaceAll('"', "'")}">\n${text}\n</file>`) : []);
+  // A PDF's own file is an inlay under its text file's name (runtime/files/attachments addDraftFile). A model that
+  // reads PDFs is sent it and not the text read from it; any other is sent the text, and one with no text nothing.
+  const originals = new Map(pictures.pdfs ? scope.inlays.filter((inlay) => inlay.type === PDF_TYPE && inlay.attached).map(({ name, id }) => [name, id]) : []);
+  const filesOf = ({ role, text }: HistoryMessage) => (role === 'user' ? textFileNames(text) : []);
+  const filed = (message: HistoryMessage) => filesOf(message).filter((name) => !originals.has(name)).flatMap((name) => files.get(name) ?? []).filter(({ text }) => text !== '').map(({ title, text }) => `<file name="${title.replaceAll('"', "'")}">\n${text}\n</file>`);
+  const originalsOf = (message: HistoryMessage) => filesOf(message).flatMap((name) => originals.get(name) ?? []);
   const messages = chat.texts
     .slice(covered)
     .map((text, offset): ChatSent => {
       const at = covered + offset;
-      const inlays = pictures.seen ? shownIn(scope.messages[at]!) : [];
+      const inlays = [...originalsOf(scope.messages[at]!), ...(pictures.seen ? shownIn(scope.messages[at]!) : [])];
       const content = [...filed(scope.messages[at]!), text.trim()].filter(Boolean).join('\n\n');
       const message = { role: scope.messages[at]!.role, content, ...(inlays.length > 0 && { inlays }) };
       // The greeting has none: Risu sends it as no message of its chat, and bots find it as the assistant message with

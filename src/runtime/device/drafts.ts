@@ -8,7 +8,8 @@ import { DeviceDrafts } from './device-drafts';
 export type PictureState = { kind: 'saving' } | { kind: 'saved'; value: Inlay } | { kind: 'failed'; failure: ApiFailure | 'refused' };
 type DraftPicture = { kind: 'picture'; name: string; url: string; state: PictureState; saved: Promise<Exclude<PictureState, { kind: 'saving' }>> };
 // A text file put in the composer (runtime/files/attachments addDraftFile), whole in page memory until its row is written.
-type DraftFile = { kind: 'file'; value: TextFile };
+// original: a PDF's own file, saved as it was put in, under the text file's name.
+type DraftFile = { kind: 'file'; value: TextFile; original?: Inlay };
 export type DraftAttachment = DraftPicture | DraftFile;
 const NONE: readonly DraftAttachment[] = [];
 const NO_THREADS: readonly string[] = [];

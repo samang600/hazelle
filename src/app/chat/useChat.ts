@@ -271,9 +271,11 @@ export function useChat(chatId: string, item: ChatItem | null, shelf: CharacterS
         const text = taken.text.trim();
         const pictures = settled.flatMap((state) => (state.kind === 'saved' ? [state.value] : []));
         const files = taken.attachments.flatMap((each) => (each.kind === 'file' ? [each.value] : []));
+        // A PDF's own file is kept beside its text, under the same name; the message names the text file alone.
+        const originals = taken.attachments.flatMap((each) => (each.kind === 'file' && each.original ? [each.original] : []));
         if (pictures.length || files.length) {
           const unstarted = id === null && (await starting().saved);
-          const kept = unstarted || (await keepAttachments(store, chatId, pictures, files));
+          const kept = unstarted || (await keepAttachments(store, chatId, [...pictures, ...originals], files));
           if (!kept.ok) {
             putBack();
             toast.failed(kept);

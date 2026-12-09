@@ -1,8 +1,9 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-// A worker for pdf.js, or null where there is none to start (tests in Node, where pdf.js reads on the page's thread).
+// A worker for pdf.js, or null where there is none it can talk to (Node, and tests' in-process stand-in, where pdf.js
+// reads on the caller's thread).
 async function pdfWorker(): Promise<Worker | null> {
-  if (typeof document === 'undefined') return null;
+  if (typeof Worker !== 'function' || typeof Worker.prototype?.addEventListener !== 'function') return null;
   const [{ moduleWorker }, { default: url }] = await Promise.all([import('../worker'), import('./pdf-worker?worker&url')]);
   return moduleWorker(url);
 }

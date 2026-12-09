@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { seesPictures } from '../../connectors/types';
+import { readsPdf, seesPictures } from '../../connectors/types';
 import { SIGNATURE } from '../../engine/assets';
 import type { Chat } from '../../model/chat';
 import { without } from '../../model/fields';
@@ -24,12 +24,12 @@ export function useChatAttachments(id: string | null, key: string, chat: Chat, r
   async function attach(files: File[]) {
     const pictures = files.filter(({ type }) => type.startsWith('image/'));
     const texts = files.filter((file) => !pictures.includes(file));
-    const added = await Promise.all(texts.map((file) => addDraftFile(session, key, file)));
+    const added = await Promise.all(texts.map((file) => addDraftFile(session, key, file, !('kind' in route) && readsPdf(route.model))));
     const count = (kind: FileAdded['kind']) => added.filter((result) => result.kind === kind).length;
     const skipped = added.reduce((sum, result) => sum + (result.kind === 'added' ? result.skipped : 0), 0);
     if (count('too-large')) toast.show(`글자가 ${TEXT_FILE_BYTES / 1024 / 1024}MB를 넘는 파일 ${count('too-large')}개는 넣지 않았어요.`);
     if (count('not-text')) toast.show(`읽을 수 없는 형식의 파일 ${count('not-text')}개는 넣지 않았어요.`);
-    if (count('no-text')) toast.show(`글자를 찾지 못한 파일 ${count('no-text')}개는 넣지 않았어요. 스캔한 PDF는 글자를 읽을 수 없어요.`);
+    if (count('no-text')) toast.show(`글자를 찾지 못한 파일 ${count('no-text')}개는 넣지 않았어요. 스캔한 PDF는 PDF를 읽는 모델에서만 넣을 수 있어요.`);
     if (count('unreadable')) toast.show(`열 수 없는 PDF나 ZIP ${count('unreadable')}개는 넣지 않았어요. 암호가 걸려 있거나 손상된 파일이에요.`);
     if (skipped) toast.show(`ZIP 안의 텍스트가 아닌 파일 ${skipped}개는 빼고 넣었어요.`);
     if (!pictures.length) return;

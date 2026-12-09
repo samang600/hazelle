@@ -455,6 +455,19 @@ describe('chat requests', () => {
     expect(JSON.parse(prepareChat(connection('anthropic'), { model: seeing, messages: alone, settings: { cache: '5m' } }).request.body!).messages).toEqual([{ role: 'user', content: [{ ...block, cache_control: { type: 'ephemeral' } }] }]);
   });
 
+  it("sends a PDF among the pictures as each format's document, to a model that sees no pictures too", () => {
+    const reading = model({ input: ['text', 'file'], maxOutput: 64000 });
+    const filed = [{ role: 'user' as const, content: '요약해 줘', pictures: [{ type: 'application/pdf', data: 'JVBERg==' }] }];
+    const sent = (route: ReturnType<typeof connection>) => JSON.parse(prepareChat(route, { model: reading, messages: filed, settings: {} }).request.body!);
+    const text = { type: 'text', text: '요약해 줘' };
+    const file = { type: 'file', file: { filename: 'document.pdf', file_data: 'data:application/pdf;base64,JVBERg==' } };
+    expect(sent(connection('generic', { baseUrl: 'https://api.example.com/v1', protocol: 'chat-completions' })).messages).toEqual([{ role: 'user', content: [file, text] }]);
+    expect(sent(connection('openrouter')).messages).toEqual([{ role: 'user', content: [file, text] }]);
+    expect(sent(connection('anthropic')).messages).toEqual([{ role: 'user', content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERg==' } }, text] }]);
+    expect(sent(connection('openai')).input).toEqual([{ role: 'user', content: [{ type: 'input_file', filename: 'document.pdf', file_data: 'data:application/pdf;base64,JVBERg==' }, { type: 'input_text', text: '요약해 줘' }] }]);
+    expect(sent(connection('google')).contents).toEqual([{ role: 'user', parts: [{ inlineData: { mimeType: 'application/pdf', data: 'JVBERg==' } }, { text: '요약해 줘' }] }]);
+  });
+
   it('refuses pictures before sending to a model not known to see them, and still forecasts the cache', () => {
     const anthropic = connection('anthropic');
     for (const input of [null, ['text' as const]]) {

@@ -1,4 +1,4 @@
-import type { ChatMessage, InputPicture } from '../../connectors/types';
+import { PDF_TYPE, type ChatMessage, type InputPicture } from '../../connectors/types';
 import { imageType } from '../../engine/import/card';
 import type { Assembled } from '../../engine/pipeline';
 import type { Inlay, TextFile } from '../../model/library';
@@ -73,7 +73,9 @@ const ZIP = [0x50, 0x4b, 0x03, 0x04];
 // or a zip with no text file. unreadable: a PDF or zip that is broken or locked.
 export type FileAdded = { kind: 'added'; skipped: number } | { kind: 'not-text' | 'too-large' | 'no-text' | 'unreadable' };
 
-async function fileText(file: File): Promise<{ kind: 'text'; text: string; skipped: number } | Exclude<FileAdded, { kind: 'added' }>> {
+type Read = { kind: 'text'; text: string; skipped: number; pdf?: Uint8Array<ArrayBuffer> } | Exclude<FileAdded, { kind: 'added' }>;
+
+async function fileText(file: File): Promise<Read> {
   const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
   const starts = (magic: number[]) => magic.every((byte, at) => head[at] === byte);
   const pdf = starts(PDF);
@@ -97,18 +99,29 @@ async function fileText(file: File): Promise<{ kind: 'text'; text: string; skipp
     if (read.kind !== 'text') return read;
     return read.text ? read : { kind: 'no-text' };
   }
-  const text = await (await import('./pdf-text')).pdfText(bytes);
+  // A copy: pdf.js hands the bytes it is given to its worker, and they are kept as the file's own.
+  const text = await (await import('./pdf-text')).pdfText(bytes.slice());
   if (text === null) return { kind: 'unreadable' };
-  return text ? { kind: 'text', text, skipped: 0 } : { kind: 'no-text' };
+  return { kind: 'text', text, skipped: 0, pdf: bytes };
 }
 
+// A PDF's own file goes to a model base64 in one relay request (server CALL_BYTES); past this only its text is kept.
+export const PDF_FILE_BYTES = 16 * 1024 * 1024;
+
 // A file put in the composer as text: a UTF-8 file with no NUL (which no binary file passes), a PDF's text, or a
-// zip's text files.
-export async function addDraftFile({ drafts }: { drafts: Drafts }, key: string, file: File): Promise<FileAdded> {
+// zip's text files. A PDF is kept as itself too, for a model that reads PDFs (connectors readsPdf); readsPdf: the
+// chat's model is one now, so a PDF with no text (a scan) is still worth putting in.
+export async function addDraftFile({ drafts, files }: { drafts: Drafts; files?: Pick<Files, 'save'> }, key: string, file: File, readsPdf = false): Promise<FileAdded> {
   const read = await fileText(file);
   if (read.kind !== 'text') return read;
   if (new TextEncoder().encode(read.text).length > TEXT_FILE_BYTES) return { kind: 'too-large' };
-  drafts.attach(key, { kind: 'file', value: { name: crypto.randomUUID(), title: file.name, text: read.text } });
+  const name = crypto.randomUUID();
+  const kept = read.pdf && files && read.pdf.length <= PDF_FILE_BYTES ? read.pdf : null;
+  const saved = kept && files ? await files.save([kept]) : null;
+  const original: Inlay | undefined = kept && saved?.ok && saved.data[0] ? { name, type: PDF_TYPE, size: kept.length, file: saved.data[0], attached: true } : undefined;
+  // No text to fall back on: only the file itself can go, and only to a model that reads it.
+  if (read.pdf && read.text === '' && !(original && readsPdf)) return { kind: 'no-text' };
+  drafts.attach(key, { kind: 'file', value: { name, title: file.name, text: read.text }, ...(original && { original }) });
   return { kind: 'added', skipped: read.skipped };
 }
 
@@ -153,7 +166,8 @@ export class SentPictures {
     }
     const bytes = await this.files.read(file, { signal });
     if (!bytes.ok) return bytes;
-    const sent = await sentPicture({ bytes: bytes.data, type }).catch(() => null);
+    // A PDF goes as it is; a picture as the browser draws it within what a model is sent.
+    const sent = type === PDF_TYPE ? { bytes: bytes.data, type } : await sentPicture({ bytes: bytes.data, type }).catch(() => null);
     if (!sent) return { ok: false, error: 'unreadable' };
     const data = { type: sent.type, data: toBase64(sent.bytes) };
     // Two messages of one send may name the same picture: the second to land is not counted twice.

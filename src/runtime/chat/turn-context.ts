@@ -9,7 +9,7 @@ import { retrievalOf } from '../tasks/retrieval';
 import { triggersOf } from '../scripts/selection';
 import { toolsOf } from '../tools/store';
 import { prepareChat } from '../../connectors/preparation';
-import { seesPictures } from '../../connectors/types';
+import { readsPdf, seesPictures } from '../../connectors/types';
 import { batchLane, resolveConnection, resolveModel } from '../../connectors/registry';
 import { providerFit, type TokenSnapshot } from '../models/token-calibration';
 import type { Assembled, PromptInput } from '../../engine/pipeline';
@@ -116,7 +116,7 @@ export function gatherTurn(session: Pick<Session, 'store' | 'read'>, chat: strin
     scope,
     budget: budgetOf(route.model, sentSettings(session.store, route)),
     memory: memoryFill(session.store, unsaved ? null : chat, value, scope.messages),
-    pictures: { seen: seesPictures(route.model), moved: value.movedPictures === true },
+    pictures: { seen: seesPictures(route.model), moved: value.movedPictures === true, pdfs: readsPdf(route.model) },
     said,
     reply: { id: ids.reply, message, replaces: 'version' in target ? target.version : null, ...(message === null && { follows: said ? said.id : follows }), continues, ...(direction && { direction }), by: target.by ?? 'user' },
   };

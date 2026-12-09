@@ -1,7 +1,7 @@
 import { failedTerminal } from './errors';
 import type { Cache, Reasoning } from './settings';
 import { noteQuery, noteSource } from './web-search';
-import { carriesPictures, ConnectorError, replyLimit, type ChatMessage, type Codec, type InputPicture, type Modality, type StreamFacts, type ToolCall, type ToolResult } from './types';
+import { carriesPictures, ConnectorError, PDF_TYPE, replyLimit, type ChatMessage, type Codec, type InputPicture, type Modality, type StreamFacts, type ToolCall, type ToolResult } from './types';
 import { count, jsonObject, list, modelEntries, nameOf, toolsField } from './values';
 import { isRecord } from '../record';
 
@@ -35,7 +35,7 @@ function reasoningFields(reasoning: Reasoning | undefined) {
 export const ephemeral = (cache: Cache) => ({ type: 'ephemeral', ...(cache === '1h' ? { ttl: '1h' } : {}) });
 const cacheControl = (cache: Cache) => ({ cache_control: ephemeral(cache) });
 
-const imageBlock = ({ type, data }: InputPicture) => ({ type: 'image', source: { type: 'base64', media_type: type, data } });
+const imageBlock = ({ type, data }: InputPicture) => ({ type: type === PDF_TYPE ? 'document' : 'image', source: { type: 'base64', media_type: type, data } });
 
 // Cache the carrying text block after pictures, never a separate mark. OpenRouter uses the same text block.
 export function wireMessage(message: ChatMessage, cache: Cache | undefined, picture: (picture: InputPicture) => object) {

@@ -6,7 +6,7 @@ import { startChat } from '../chat/chat-log';
 import { addDraftFile, keepAttachments, SentPictures } from './attachments';
 import type { Files } from './files';
 import { exportRisuChat } from '../export/risu-export';
-import { png, saying, stubRelay, testConnection, testModel, testServer } from '../testing';
+import { pdf, png, saying, stubRelay, testConnection, testModel, testServer } from '../testing';
 import { takeTurn } from '../chat/turn';
 
 // The browser draws pictures; here one passes as it is, as one already within what a model is sent does.
@@ -79,6 +79,34 @@ it('sends a text file of several megabytes whole, kept as rows', () =>
     expect(await takeTurn(session, chat, { kind: 'send', text: withAttachments({ pictures: [], files: [draft.value.name] }, '이거 봐') }, start)).toBeNull();
     const last = (JSON.parse(log.at(-1)!.sent.body!) as { messages: { content: unknown }[] }).messages.at(-1)!;
     expect(last.content).toBe(`<file name="big.log">\n${text}\n</file>\n\n이거 봐`);
+  }));
+
+it("sends a PDF as the file itself to a model that reads PDFs and as its text to one that does not, and a scan only to the first", () =>
+  server.withSession(async (session) => {
+    const { store, drafts } = session;
+    const connection = await store.create('connection', { ...testConnection, starred: [{ ...testModel, input: ['text', 'file'] }, { ...testModel, id: 'plain', name: 'plain', input: ['text'] }] });
+    if (!connection.ok) throw new Error(connection.error);
+    await setDefaultModel(store, 'main', { connection: connection.data.id, model: testModel.id });
+    const log = stubRelay(() => saying('읽었어.'));
+    const bytes = pdf('The key is under the stair');
+    expect(await addDraftFile(session, 'k', new File([bytes], 'notes.pdf'), true)).toEqual({ kind: 'added', skipped: 0 });
+    const [draft] = drafts.take('k').attachments;
+    if (draft?.kind !== 'file' || !draft.original) throw new Error('no original');
+    expect(draft.original).toMatchObject({ name: draft.value.name, type: 'application/pdf', size: bytes.length, attached: true });
+    const chat = crypto.randomUUID();
+    const start = { greeting: null, saved: startChat(store, chat, { title: null, character: null, models: {} }, null) };
+    expect(await start.saved).toBeNull();
+    expect(await keepAttachments(store, chat, [draft.original], [draft.value])).toEqual({ ok: true, data: null });
+    const last = () => (JSON.parse(log.at(-1)!.sent.body!) as { messages: { content: unknown }[] }).messages.findLast(({ content }) => JSON.stringify(content).includes('이거 봐'))!.content;
+    expect(await takeTurn(session, chat, { kind: 'send', text: withAttachments({ pictures: [], files: [draft.value.name] }, '이거 봐') }, start)).toBeNull();
+    expect(last()).toEqual([{ type: 'file', file: { filename: 'document.pdf', file_data: `data:application/pdf;base64,${toBase64(bytes)}` } }, { type: 'text', text: '이거 봐' }]);
+    await setDefaultModel(store, 'main', { connection: connection.data.id, model: 'plain' });
+    expect(await takeTurn(session, chat, { kind: 'answer' })).toBeNull();
+    expect(last()).toBe('<file name="notes.pdf">\nThe key is under the stair\n</file>\n\n이거 봐');
+    // A page with no text: worth keeping only for a model that reads the file.
+    const scan = pdf('');
+    expect(await addDraftFile(session, 'k', new File([scan], 'scan.pdf'), false)).toEqual({ kind: 'no-text' });
+    expect(await addDraftFile(session, 'k', new File([scan], 'scan.pdf'), true)).toEqual({ kind: 'added', skipped: 0 });
   }));
 
 it('draws a stored picture once across sends, lets the one sent longest ago go past its budget and tries a failed one again', async () => {
