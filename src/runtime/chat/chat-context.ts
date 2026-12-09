@@ -25,6 +25,7 @@ import { chatPrompt, type PromptChoice } from '../library/prompts';
 import type { ReadModels } from '../store/read-model';
 import { loreFoldersOf } from '../library/lore';
 import type { ObjectStore } from '../store/store';
+import { joinTextRows } from '../files/attachments';
 import { accountSettings, changeSettings } from '../account-settings';
 import type { Shown } from './talk';
 import { TOOL_ROUNDS } from '../models/tool-loop';
@@ -181,7 +182,7 @@ export function scopeOf({ store }: Reader, id: string | null, chat: Chat, messag
     assets: owners.flatMap(({ id: owner, module }) => store.children('asset', owner).map(({ id, value }) => ({ id, name: value.name, type: value.type, ...(module && { module: module.namespace }), ...(value.use && { use: value.use }) }))),
     // Held only while the chat is loaded; a chat not saved yet has none.
     inlays: loaded ? store.children('inlay', id).map(({ id, value }) => ({ id, name: value.name, type: value.type, ...(value.attached && { attached: true as const }) })) : [],
-    textfiles: loaded ? store.children('textfile', id).map(({ value }) => value) : [],
+    textfiles: loaded ? joinTextRows(store.children('textfile', id).map(({ value }) => value)) : [],
     modules: packs.flatMap(({ module }) => module?.namespace ?? []),
     faces: {
       char: chat.character === null ? null : (store.children('avatar', chat.character)[0]?.value.thumb ?? null),

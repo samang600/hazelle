@@ -70,5 +70,25 @@ test("a PDF's text and a zip's text files go in the message, read in the page un
   const last = heard.at(-1)!.messages.at(-1)!.content;
   expect(last).toContain('<file name="notes.pdf">\nThe lantern key is under the third stair\n</file>');
   expect(last).toContain('<file name="app.zip">\n<file name="app/main.py">\nprint("hi")\n</file>\n</file>');
+
+  // Dropped on the chat, a zip is attached, not imported, and its text may pass one stored row.
+  const lines = Array.from({ length: 60_000 }, (_, at) => `${at} ${(at * 2654435761) % 4294967296} line`).join('\n');
+  expect(lines.length).toBeGreaterThan(1024 * 1024);
+  const big = Buffer.from(zipSync({ 'logs/run.log': strToU8(lines) })).toString('base64');
+  await expect(page.getByRole('article').last()).toContainText('Mira smiles.');
+  // As a string: the suite is typed without the page's globals.
+  await page.evaluate(`{
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob('${big}'), (char) => char.charCodeAt(0))], 'logs.zip', { type: 'application/zip' }));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  }`);
+  await expect(page.getByText('logs.zip', { exact: true })).toBeVisible();
+  const before = heard.length;
+  await page.getByLabel('메시지', { exact: true }).fill('And this.');
+  await page.getByRole('button', { name: '보내기', exact: true }).click();
+  await expect.poll(() => heard.length).toBeGreaterThan(before);
+  expect(heard.at(-1)!.messages.at(-1)!.content).toContain(`<file name="logs.zip">\n<file name="logs/run.log">\n${lines}\n</file>\n</file>`);
+  await page.reload();
+  await expect(page.getByText('logs.zip', { exact: true })).toBeVisible();
   expect(violations).toEqual([]);
 });

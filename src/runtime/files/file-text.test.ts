@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { expect, it } from 'vitest';
 import { Drafts } from '../device/drafts';
-import { addDraftFile, TEXT_FILE_BYTES } from './attachments';
+import { addDraftFile, joinTextRows, TEXT_FILE_BYTES, textRows } from './attachments';
 
 // One page holding `line`, built by hand with its offsets counted, as a PDF writer would.
 function pdf(line: string): Uint8Array<ArrayBuffer> {
@@ -49,9 +49,21 @@ it("puts in a zip's text files, each named by its path, leaving out pictures, bi
 
 it('refuses a zip whose text is past the limit, one with no text and a zip-shaped document', async () => {
   const drafts = new Drafts();
-  const big = zipSync({ 'a.txt': strToU8('a'.repeat(TEXT_FILE_BYTES)), 'b.txt': strToU8('b') });
+  const big = zipSync({ 'a.txt': strToU8('a'.repeat(TEXT_FILE_BYTES)), 'b.txt': strToU8('b') }, { level: 1 });
   expect(await addDraftFile({ drafts }, 'k', new File([big], 'big.zip'))).toEqual({ kind: 'too-large' });
   expect(await addDraftFile({ drafts }, 'k', new File([zipSync({ 'a.png': new Uint8Array([1]) })], 'pics.zip'))).toEqual({ kind: 'no-text' });
   expect(await addDraftFile({ drafts }, 'k', new File([zipSync({ 'word/document.xml': strToU8('<w/>') })], 'letter.docx'))).toEqual({ kind: 'not-text' });
   expect(added(drafts)).toEqual([]);
+});
+
+it('keeps a text file past one row as rows that join into the same text, whatever order they come in', () => {
+  // Three-byte and four-byte characters: a row is cut by its bytes, never inside a character.
+  const text = `${'가'.repeat(200_000)}${'😀'.repeat(200_000)}끝`;
+  const rows = textRows({ name: 'n', title: 'big.txt', text });
+  expect(rows.length).toBeGreaterThan(2);
+  expect(rows.map(({ name }) => name)).toEqual(rows.map((_, at) => (at ? `n#${at}` : 'n')));
+  for (const row of rows) expect(new TextEncoder().encode(row.text).length).toBeLessThanOrEqual(512 * 1024);
+  expect(joinTextRows([...rows].reverse())).toEqual([{ name: 'n', title: 'big.txt', text }]);
+  expect(textRows({ name: 'e', title: 'empty.txt', text: '' })).toEqual([{ name: 'e', title: 'empty.txt', text: '' }]);
+  expect(joinTextRows(rows.slice(1))).toEqual([]);
 });

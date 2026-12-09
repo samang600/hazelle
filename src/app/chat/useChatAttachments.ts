@@ -27,7 +27,7 @@ export function useChatAttachments(id: string | null, key: string, chat: Chat, r
     const added = await Promise.all(texts.map((file) => addDraftFile(session, key, file)));
     const count = (kind: FileAdded['kind']) => added.filter((result) => result.kind === kind).length;
     const skipped = added.reduce((sum, result) => sum + (result.kind === 'added' ? result.skipped : 0), 0);
-    if (count('too-large')) toast.show(`글자가 ${TEXT_FILE_BYTES / 1024}KB를 넘는 파일 ${count('too-large')}개는 넣지 않았어요.`);
+    if (count('too-large')) toast.show(`글자가 ${TEXT_FILE_BYTES / 1024 / 1024}MB를 넘는 파일 ${count('too-large')}개는 넣지 않았어요.`);
     if (count('not-text')) toast.show(`읽을 수 없는 형식의 파일 ${count('not-text')}개는 넣지 않았어요.`);
     if (count('no-text')) toast.show(`글자를 찾지 못한 파일 ${count('no-text')}개는 넣지 않았어요. 스캔한 PDF는 글자를 읽을 수 없어요.`);
     if (count('unreadable')) toast.show(`열 수 없는 PDF나 ZIP ${count('unreadable')}개는 넣지 않았어요. 암호가 걸려 있거나 손상된 파일이에요.`);

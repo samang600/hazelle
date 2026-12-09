@@ -56,6 +56,31 @@ it("sends a text file ahead of its message's text, named, refuses a binary one, 
     expect(exported.ok && exported.data.text).toContain(`{{file::a.ts::${toBase64(new TextEncoder().encode('const a = 1;'))}}}이거 봐`);
   }));
 
+it('sends a text file of several megabytes whole, kept as rows', () =>
+  server.withSession(async (session) => {
+    const { store, drafts } = session;
+    const connection = await store.create('connection', { ...testConnection, starred: [testModel] });
+    if (!connection.ok) throw new Error(connection.error);
+    await setDefaultModel(store, 'main', { connection: connection.data.id, model: testModel.id });
+    const log = stubRelay(() => saying('읽었어.'));
+    // Lines that differ, so no row deflates to nothing.
+    const text = Array.from({ length: 60_000 }, (_, at) => `${at} ${(at * 2654435761) % 4294967296} 줄`).join('\n');
+    expect(new TextEncoder().encode(text).length).toBeGreaterThan(1024 * 1024);
+    expect(await addDraftFile(session, 'k', new File([text], 'big.log'))).toEqual({ kind: 'added', skipped: 0 });
+    const [draft] = drafts.take('k').attachments;
+    if (draft?.kind !== 'file') throw new Error('no file');
+    const chat = crypto.randomUUID();
+    const start = { greeting: null, saved: startChat(store, chat, { title: null, character: null, models: {} }, null) };
+    expect(await start.saved).toBeNull();
+    expect(await keepAttachments(store, chat, [], [draft.value])).toEqual({ ok: true, data: null });
+    expect(store.children('textfile', chat).length).toBeGreaterThan(1);
+    // A retried send writes no row twice.
+    expect(await keepAttachments(store, chat, [], [draft.value])).toEqual({ ok: true, data: null });
+    expect(await takeTurn(session, chat, { kind: 'send', text: withAttachments({ pictures: [], files: [draft.value.name] }, '이거 봐') }, start)).toBeNull();
+    const last = (JSON.parse(log.at(-1)!.sent.body!) as { messages: { content: unknown }[] }).messages.at(-1)!;
+    expect(last.content).toBe(`<file name="big.log">\n${text}\n</file>\n\n이거 봐`);
+  }));
+
 it('draws a stored picture once across sends, lets the one sent longest ago go past its budget and tries a failed one again', async () => {
   const reads: string[] = [];
   let online = false;

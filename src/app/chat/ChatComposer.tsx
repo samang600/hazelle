@@ -2,7 +2,7 @@ import { ImageOff, MessageSquareOff } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import type { GapCause } from '../../contracts/auto-diagnosis';
 import { refOf } from '../../connectors/assignment';
-import { importable } from '../../engine/import/extensions';
+import { importable, PACKED_EXTENSION } from '../../engine/import/extensions';
 import { previewLine, shown } from '../../model/chat';
 import { toolId } from '../../model/tool';
 import type { Thread } from '../../model/memory';
@@ -137,10 +137,10 @@ export function ChatComposer({ chat, fold }: { chat: OpenChat; fold: ComposerFol
   const typed = draft.text.trim() !== '' || attachments.draft.length > 0;
   const unseen = chat.sendNotes.unseen + (attachments.sees === false ? attachments.draft.filter(({ kind }) => kind === 'picture').length : 0);
   const { drop } = useImport();
-  // A chat takes pictures and text files dropped on it; a file the app imports (a card, a module, a plugin's .js) goes
-  // to the import, as it does on every other screen.
+  // A chat takes pictures, text files, PDFs and zips dropped on it; any other file the app imports (a card, a module,
+  // a plugin's .js) goes to the import, as it does on every other screen. A zip to import is dropped elsewhere.
   const dragging = useFileDrop((files) => {
-    const imported = files.filter((file) => !file.type.startsWith('image/') && importable(file.name));
+    const imported = files.filter((file) => !file.type.startsWith('image/') && importable(file.name) && !file.name.toLowerCase().endsWith(PACKED_EXTENSION));
     const attached = files.filter((file) => !imported.includes(file));
     if (attached.length) actions.attach(attached);
     if (imported.length) drop(imported);
@@ -234,7 +234,7 @@ export function ChatComposer({ chat, fold }: { chat: OpenChat; fold: ComposerFol
           />
         }
       />
-      {dragging && <DropOverlay>이미지와 텍스트·PDF 파일은 메시지에 넣어요</DropOverlay>}
+      {dragging && <DropOverlay>이미지와 텍스트·PDF·ZIP 파일은 메시지에 넣어요</DropOverlay>}
     </>
   );
 }

@@ -28,8 +28,41 @@ export async function addDraftPicture({ drafts, files }: { drafts: Drafts; files
   return true;
 }
 
-// A text file's row stays well inside one object's sealed body (BATCH_LIMITS.body), whatever its text deflates to.
-export const TEXT_FILE_BYTES = 512 * 1024;
+// One row of a text file stays well inside one object's sealed body (BATCH_LIMITS.body), whatever its text deflates to.
+const TEXT_ROW_BYTES = 512 * 1024;
+// A text file's whole text, kept as rows of TEXT_ROW_BYTES (textRows): more than any model reads in one request, so
+// the bound is on what an account stores, not on what a chat can use.
+export const TEXT_FILE_BYTES = 16 * 1024 * 1024;
+// A UTF-16 unit is at most three UTF-8 bytes (a pair of them four), so a row of this many units fits TEXT_ROW_BYTES.
+const ROW_UNITS = Math.floor(TEXT_ROW_BYTES / 3);
+const PART = /^(.+)#(\d+)$/;
+
+// A text file as the rows that keep it: the first under its own name, which its message names, and the text past one
+// row under name#1, name#2 and on. A name is a UUID, which holds no #.
+export function textRows(file: TextFile): TextFile[] {
+  const rows: TextFile[] = [];
+  for (let at = 0, part = 0; at < file.text.length || part === 0; part++) {
+    let end = Math.min(file.text.length, at + ROW_UNITS);
+    // Never between the two halves of one character.
+    if (end < file.text.length && (file.text.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
+    rows.push({ name: part ? `${file.name}#${part}` : file.name, title: file.title, text: file.text.slice(at, end) });
+    at = end;
+  }
+  return rows;
+}
+
+// The files that rows hold, each whole again. A part whose first row is absent belongs to no message and is dropped.
+export function joinTextRows(rows: readonly TextFile[]): TextFile[] {
+  const parts = new Map<string, [number, string][]>();
+  for (const { name, text } of rows) {
+    const part = PART.exec(name);
+    if (part) parts.set(part[1]!, [...(parts.get(part[1]!) ?? []), [Number(part[2]), text]]);
+  }
+  return rows.filter(({ name }) => !PART.test(name)).map((file) => {
+    const rest = parts.get(file.name);
+    return rest ? { ...file, text: file.text + rest.sort(([a], [b]) => a - b).map(([, text]) => text).join('') } : file;
+  });
+}
 // A PDF or a zip is read for its text, which is what must fit TEXT_FILE_BYTES; past this the file is not opened.
 export const PACKED_FILE_BYTES = 64 * 1024 * 1024;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
@@ -59,7 +92,8 @@ async function fileText(file: File): Promise<{ kind: 'text'; text: string; skipp
   if (file.size > PACKED_FILE_BYTES) return { kind: 'too-large' };
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (zip) {
-    const read = zipText(bytes, TEXT_FILE_BYTES);
+    // What it may inflate is bounded as the file is; its text's own bound is addDraftFile's.
+    const read = zipText(bytes, PACKED_FILE_BYTES);
     if (read.kind !== 'text') return read;
     return read.text ? read : { kind: 'no-text' };
   }
@@ -79,7 +113,8 @@ export async function addDraftFile({ drafts }: { drafts: Drafts }, key: string, 
 }
 
 // Save attachment rows before the turn reads them; retain the new chat across its first render.
-// Retrying a failed send reuses existing names instead of duplicating rows.
+// Retrying a failed send reuses existing names instead of duplicating rows. A large text file is several rows, which
+// the store sends in as many requests as their bytes need.
 export async function keepAttachments(store: ObjectStore, chat: string, pictures: readonly Inlay[], files: readonly TextFile[]): Promise<ApiResult<null>> {
   const lease = store.retainChat(chat);
   try {
@@ -89,7 +124,7 @@ export async function keepAttachments(store: ObjectStore, chat: string, pictures
     const heldFiles = new Set(store.children('textfile', chat).map(({ value }) => value.name));
     const writes = [
       ...pictures.filter(({ name }) => !heldPictures.has(name)).map((value): Write => ({ type: 'create', kind: 'inlay', id: crypto.randomUUID(), parent: chat, value })),
-      ...files.filter(({ name }) => !heldFiles.has(name)).map((value): Write => ({ type: 'create', kind: 'textfile', id: crypto.randomUUID(), parent: chat, value })),
+      ...files.flatMap(textRows).filter(({ name }) => !heldFiles.has(name)).map((value): Write => ({ type: 'create', kind: 'textfile', id: crypto.randomUUID(), parent: chat, value })),
     ];
     return writes.length ? await store.batch(writes) : { ok: true, data: null };
   } finally {
