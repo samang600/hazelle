@@ -41,8 +41,8 @@ it("sends a text file ahead of its message's text, named, refuses a binary one, 
     if (!connection.ok) throw new Error(connection.error);
     await setDefaultModel(store, 'main', { connection: connection.data.id, model: testModel.id });
     const log = stubRelay(() => saying('읽었어.'));
-    expect(await addDraftFile(session, 'k', new File([new Uint8Array([104, 0, 105])], 'a.bin'))).toBe('not-text');
-    expect(await addDraftFile(session, 'k', new File(['const a = 1;'], 'a.ts'))).toBe('added');
+    expect(await addDraftFile(session, 'k', new File([new Uint8Array([104, 0, 105])], 'a.bin'))).toEqual({ kind: 'not-text' });
+    expect(await addDraftFile(session, 'k', new File(['const a = 1;'], 'a.ts'))).toEqual({ kind: 'added', skipped: 0 });
     const [draft] = drafts.take('k').attachments;
     if (draft?.kind !== 'file') throw new Error('no file');
     const chat = crypto.randomUUID();

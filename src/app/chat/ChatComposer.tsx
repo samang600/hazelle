@@ -234,7 +234,7 @@ export function ChatComposer({ chat, fold }: { chat: OpenChat; fold: ComposerFol
           />
         }
       />
-      {dragging && <DropOverlay>이미지와 텍스트 파일은 메시지에 넣어요</DropOverlay>}
+      {dragging && <DropOverlay>이미지와 텍스트·PDF 파일은 메시지에 넣어요</DropOverlay>}
     </>
   );
 }

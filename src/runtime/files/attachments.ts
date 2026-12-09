@@ -8,6 +8,7 @@ import type { Drafts } from '../device/drafts';
 import type { Files } from './files';
 import type { Write } from '../store/object-writes';
 import { sentPicture } from './picture';
+import { zipText } from './zip-text';
 import type { ObjectStore } from '../store/store';
 
 // Normalize composer pictures once at attachment time so repeated sends use identical bytes.
@@ -29,20 +30,52 @@ export async function addDraftPicture({ drafts, files }: { drafts: Drafts; files
 
 // A text file's row stays well inside one object's sealed body (BATCH_LIMITS.body), whatever its text deflates to.
 export const TEXT_FILE_BYTES = 512 * 1024;
+// A PDF or a zip is read for its text, which is what must fit TEXT_FILE_BYTES; past this the file is not opened.
+export const PACKED_FILE_BYTES = 64 * 1024 * 1024;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
+const PDF = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
+const ZIP = [0x50, 0x4b, 0x03, 0x04];
 
-// A text file put in the composer: UTF-8 with no NUL, which no binary file passes.
-export async function addDraftFile({ drafts }: { drafts: Drafts }, key: string, file: File): Promise<'added' | 'not-text' | 'too-large'> {
-  if (file.size > TEXT_FILE_BYTES) return 'too-large';
-  let text: string;
-  try {
-    text = UTF8.decode(await file.arrayBuffer());
-  } catch {
-    return 'not-text';
+// added.skipped: files inside a zip that were left out, not being text. no-text: a PDF with no text layer (scanned)
+// or a zip with no text file. unreadable: a PDF or zip that is broken or locked.
+export type FileAdded = { kind: 'added'; skipped: number } | { kind: 'not-text' | 'too-large' | 'no-text' | 'unreadable' };
+
+async function fileText(file: File): Promise<{ kind: 'text'; text: string; skipped: number } | Exclude<FileAdded, { kind: 'added' }>> {
+  const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  const starts = (magic: number[]) => magic.every((byte, at) => head[at] === byte);
+  const pdf = starts(PDF);
+  // A .docx, .xlsx or .jar is a zip too, and its parts are no text a person wrote.
+  const zip = starts(ZIP) && file.name.toLowerCase().endsWith('.zip');
+  if (!pdf && !zip) {
+    if (file.size > TEXT_FILE_BYTES) return { kind: 'too-large' };
+    let text: string;
+    try {
+      text = UTF8.decode(await file.arrayBuffer());
+    } catch {
+      return { kind: 'not-text' };
+    }
+    return text.includes('\0') ? { kind: 'not-text' } : { kind: 'text', text, skipped: 0 };
   }
-  if (text.includes('\0')) return 'not-text';
-  drafts.attach(key, { kind: 'file', value: { name: crypto.randomUUID(), title: file.name, text } });
-  return 'added';
+  if (file.size > PACKED_FILE_BYTES) return { kind: 'too-large' };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (zip) {
+    const read = zipText(bytes, TEXT_FILE_BYTES);
+    if (read.kind !== 'text') return read;
+    return read.text ? read : { kind: 'no-text' };
+  }
+  const text = await (await import('./pdf-text')).pdfText(bytes);
+  if (text === null) return { kind: 'unreadable' };
+  return text ? { kind: 'text', text, skipped: 0 } : { kind: 'no-text' };
+}
+
+// A file put in the composer as text: a UTF-8 file with no NUL (which no binary file passes), a PDF's text, or a
+// zip's text files.
+export async function addDraftFile({ drafts }: { drafts: Drafts }, key: string, file: File): Promise<FileAdded> {
+  const read = await fileText(file);
+  if (read.kind !== 'text') return read;
+  if (new TextEncoder().encode(read.text).length > TEXT_FILE_BYTES) return { kind: 'too-large' };
+  drafts.attach(key, { kind: 'file', value: { name: crypto.randomUUID(), title: file.name, text: read.text } });
+  return { kind: 'added', skipped: read.skipped };
 }
 
 // Save attachment rows before the turn reads them; retain the new chat across its first render.
